@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "example.guard",
+  "name": "Draft guard",
+  "version": "1.0.0",
+  "author": "Extera iOS contributors",
+  "description": "Cancels sending if a message starts with [draft]. The draft remains in the composer.",
+  "permissions": ["messages.transformOutgoingText"],
+  "source": "function(text) { return text.toLowerCase().startsWith('[draft]') ? null : text; }"
+}

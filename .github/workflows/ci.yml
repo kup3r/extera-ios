@@ -1,0 +1,44 @@
+name: Plugin foundation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  swift:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the real JavaScriptCore runtime and persistent store
+        run: swift test
+      - name: Type-check the iOS plugin manager against the simulator SDK
+        run: |
+          xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library \
+            -module-name ExteraPlugins -target arm64-apple-ios15.0-simulator \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" Sources/ExteraPlugins/*.swift
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test migration tooling and examples
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          node --test tests/examples.test.cjs
+      - name: Fetch pinned integration files
+        run: |
+          git init upstream/telegram-ios
+          git -C upstream/telegram-ios remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          REV=$(python3 -c 'import json; print(json.load(open("upstream.lock.json"))["telegram"]["commit"])')
+          git -C upstream/telegram-ios fetch --depth 1 --filter=blob:none origin "$REV"
+          git -C upstream/telegram-ios sparse-checkout init --no-cone
+          printf '/submodules/TelegramUI/Sources/ChatControllerNode.swift\n/submodules/TelegramUI/BUILD\n' > upstream/telegram-ios/.git/info/sparse-checkout
+          git -C upstream/telegram-ios checkout --detach FETCH_HEAD
+      - name: Check overlay, apply it and verify repeatability
+        run: |
+          python3 tools/prepare.py --check
+          python3 tools/prepare.py
+          python3 tools/prepare.py
+          git -C upstream/telegram-ios diff --check

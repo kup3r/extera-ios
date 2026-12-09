@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "example.trim",
+  "name": "Trim whitespace",
+  "version": "1.0.0",
+  "author": "Extera iOS contributors",
+  "description": "Removes leading and trailing whitespace. Cancels an empty result.",
+  "permissions": ["messages.transformOutgoingText"],
+  "source": "function(text) { const result = text.trim(); return result.length ? result : null; }"
+}

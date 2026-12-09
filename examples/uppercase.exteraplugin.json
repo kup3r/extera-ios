@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "example.uppercase",
+  "name": "Uppercase",
+  "version": "1.0.0",
+  "author": "Extera iOS contributors",
+  "description": "Converts outgoing plain text to uppercase. Enable only when you want every eligible message transformed.",
+  "permissions": ["messages.transformOutgoingText"],
+  "source": "function(text) { return text.toUpperCase(); }"
+}

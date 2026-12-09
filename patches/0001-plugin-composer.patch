@@ -1,0 +1,111 @@
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import ExteraPlugins
+ import CoreList
+ import UIKit
+ import AsyncDisplayKit
+@@ -197,6 +198,7 @@
+ }
+ 
+ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
++    private var exteraPluginRequestPending = false
+     let context: AccountContext
+     private(set) var chatLocation: ChatLocation
+     private var chatLocationContextHolder: Atomic<ChatLocationContextHolder?>
+@@ -5543,13 +5545,12 @@
+         }
+     }
+ 
+-    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
++    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, exteraProcessed: Bool = false, completion: @escaping () -> Void = {}) {
+         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
+             return
+         }
+-        self.historyNode.justSentTextMessage = true
+-        
+-        if let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
++        
++        if !exteraProcessed, let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
+             richTextInputNode.applyAutocorrection()
+         }
+         
+@@ -5559,6 +5560,67 @@
+             effectivePresentationInterfaceState = effectivePresentationInterfaceState.updatedInterfaceState { $0.withUpdatedEffectiveInputState(textInputPanelNode.inputTextState) }
+         }
+         
++        // Extera iOS: intercept only new, unformatted text before any send-side mutation.
++        if !exteraProcessed {
++            if self.exteraPluginRequestPending { return }
++            let snapshot = textInputPanelNode.inputTextState
++            let interfaceSnapshot = effectivePresentationInterfaceState.interfaceState
++            let originalText = snapshot.inputText.string
++            if originalText == "/extera" {
++                if let controller = self.controller {
++                    self.view.endEditing(true)
++                    PluginHost.shared.presentManager(from: controller)
++                }
++                return // Local command: never enqueue it as a Telegram message.
++            }
++            var hasAttributes = false
++            snapshot.inputText.enumerateAttributes(in: NSRange(location: 0, length: snapshot.inputText.length), options: []) { attributes, _, _ in
++                if !attributes.isEmpty { hasAttributes = true }
++            }
++            let packages = PluginHost.shared.store.enabledPackages
++            if !packages.isEmpty && !originalText.isEmpty && !hasAttributes
++                && snapshot.content.isEntityExpressible(options: [])
++                && interfaceSnapshot.editMessage == nil
++                && interfaceSnapshot.postSuggestionState == nil
++                && (interfaceSnapshot.forwardMessageIds?.isEmpty ?? true)
++                && self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat {
++                self.exteraPluginRequestPending = true
++                PluginHost.shared.runtime.transform(originalText, packages: packages) { [weak self, weak textInputPanelNode] result in
++                    guard let self else { return }
++                    self.exteraPluginRequestPending = false
++                    guard let textInputPanelNode, let controller = self.controller,
++                          controller.viewIfLoaded?.window != nil else { return }
++                    // A changed draft, selection, reply, account or grant invalidates this operation.
++                    var currentInterface = self.chatPresentationInterfaceState.interfaceState
++                    currentInterface = currentInterface.withUpdatedEffectiveInputState(textInputPanelNode.inputTextState)
++                    guard self.inputPanelNode === textInputPanelNode,
++                          textInputPanelNode.inputTextState == snapshot,
++                          currentInterface == interfaceSnapshot,
++                          PluginHost.shared.store.enabledPackages == packages else {
++                        PluginHost.shared.showError("The draft or plugin settings changed. Review the message and tap Send again.", from: controller)
++                        return
++                    }
++                    switch result {
++                    case let .failure(error):
++                        PluginHost.shared.showError(error.localizedDescription, from: controller)
++                    case .success(.cancel):
++                        PluginHost.shared.showError("A plugin cancelled this message. Your draft has been kept.", from: controller)
++                    case let .success(.text(text)):
++                        if text != originalText {
++                            controller.updateChatPresentationInterfaceState(animated: false, interactive: true, { state in
++                                state.updatedInterfaceState { value in
++                                    value.withUpdatedEffectiveInputState(ChatTextInputState(inputText: NSAttributedString(string: text)))
++                                }
++                            })
++                        }
++                        self.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, exteraProcessed: true, completion: completion)
++                    }
++                }
++                return
++            }
++        }
++        self.historyNode.justSentTextMessage = true
++
+         if let _ = effectivePresentationInterfaceState.interfaceState.editMessage, effectivePresentationInterfaceState.interfaceState.postSuggestionState == nil {
+             self.interfaceInteraction?.editMessage()
+         } else {
+--- a/submodules/TelegramUI/BUILD
++++ b/submodules/TelegramUI/BUILD
+@@ -82,6 +82,7 @@
+         "//conditions:default": [],
+     }),
+     deps = [
++        "//submodules/ExteraPlugins:ExteraPlugins",
+         "//submodules/CrashReporting:CrashReporting",
+         "//third-party/recaptcha:RecaptchaEnterprise",
+         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",

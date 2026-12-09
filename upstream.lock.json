@@ -1,0 +1,10 @@
+{
+  "telegram": {
+    "url": "https://github.com/TelegramMessenger/Telegram-iOS.git",
+    "commit": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
+  },
+  "androidReference": {
+    "url": "https://github.com/exteraSquad/exteraGram",
+    "commit": "b4d852f48f2734a0bee1a74a0939be621612262a"
+  }
+}
